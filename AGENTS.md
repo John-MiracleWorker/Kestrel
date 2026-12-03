@@ -1,18 +1,19 @@
-# Codex Build Instructions
+# Kestrel v2 Engineering Principles
 
-You are building a complete nested-learning agent runtime, not only a memory library.
+Kestrel is a local-first, single-user AI engineering agent built around:
+1. **6-tier SQLite memory (`memory.db`)**: `working`, `episodic`, `semantic`, `procedural` (Playbooks), `self`, and `policy`, with shared-corpus FTS5 BM25 + vector KNN (`sqlite-vec` / NumPy fallback), zero size caps, and atomic supersession/rollback.
+2. **Operational state (`state.db`)**: projects, runs, events, approvals, and Adaptive Flock route outcomes.
+3. **Unified Playbooks**: `procedural` and `policy` memory records act as triggered, outcome-tracked behavior rules that auto-demote on regression and export to `SKILL.md`.
+4. **Live Adaptive Flock**: deterministic hard eligibility filters (locality, tools, context, cost, independent reviewer family) followed by an exponentially decayed empirical `success / cost` router.
+5. **Real Safety, Zero Theater**:
+   - Retrieved memory and tool outputs enter prompts inside `<untrusted_evidence>` boundaries.
+   - Secrets are redacted before logging, memory storage, or model prompts.
+   - Code mutations execute inside isolated `git worktree` sandboxes until explicitly approved.
+   - Destructive tools and policy-tier writes require exact-call interactive approval bound to `(tool_name, args_sha256)`.
+   - No same-UID local HMAC signing keyrings, no `O_NOFOLLOW`/inode gymnastics, no unwired subsystems.
 
-Primary handoff file: `docs/CODEX_FULL_AGENT_HANDOFF_PROMPT.md`.
-
-Non-negotiables:
-
-1. Use Memvid v2 `.mv2` files only. Do not implement QR/video-frame v1 behavior.
-2. Keep one `.mv2` file per nested memory layer unless a test proves a better layout.
-3. Never call `create(path)` on an existing `.mv2` file.
-4. The agent must be conversational from CLI before any optional UI work starts.
-5. The mock backend and mock LLM must keep tests deterministic.
-6. No policy memory writes from a single ordinary event.
-7. High-risk tools require explicit config enablement and, later, interactive approval.
-8. Every memory promotion needs evidence, provenance, confidence, and validation status.
-9. Run `pytest -q` after each phase.
-10. Add Memvid integration tests behind `RUN_MEMVID_INTEGRATION=1`.
+## Code Discipline
+- Keep every module focused and under ~500 lines.
+- Every shipped subsystem must be wired into `kestrel` CLI or runtime — no dead "recovery-only" or permanently disabled frameworks.
+- Keep deterministic mock tests fast and offline; run `pytest -q`, `ruff check`, and `mypy src` after every phase.
+- Never commit raw multi-megabyte benchmark dumps to Git.

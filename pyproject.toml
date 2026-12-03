@@ -1,75 +1,55 @@
 [build-system]
-requires = ["setuptools==83.0.0"]
-build-backend = "setuptools.build_meta"
+requires = ["hatchling>=1.25"]
+build-backend = "hatchling.build"
 
 [project]
-name = "nested-memvid-agent"
-version = "0.5.8"
-description = "Kestrel: a local-first, memory-native AI engineering agent runtime."
+name = "kestrel-agent"
+version = "2.0.0a1"
+description = "Kestrel: a local-first AI engineering agent with 6-tier SQLite memory, reversible playbooks, and governed multi-model routing."
 readme = "README.md"
-requires-python = ">=3.11,<3.14"
+requires-python = ">=3.11"
 license = "MIT"
-license-files = ["LICENSE", "web/public/THIRD_PARTY_NOTICES.txt"]
 authors = [{ name = "Kestrel Contributors" }]
 dependencies = [
-  "numpy>=1.26,<2.5",
-  "pip>=26.1.2",
-  "setuptools>=83.0.0",
-  "tzdata>=2026.3",
+  "httpx>=0.27",
+  "numpy>=1.26",
+  "pydantic>=2.7",
+  "rich>=13.7",
 ]
 
 [project.optional-dependencies]
-runtime = [
-  "click>=8.3.3",
-  "cryptography>=50.0.0",
-  "httplib2>=0.32.0",
-  "pillow>=12.3.0",
-  "pydantic-settings>=2.14.2",
-  "pygments>=2.20.0",
-  "python-multipart>=0.0.31",
-  "starlette>=1.3.1",
+vectors = [
+  "fastembed>=0.5",
+  "sqlite-vec>=0.1.6",
 ]
-memvid = ["memvid-sdk>=2.0", "pillow>=12.3.0"]
-openai = ["openai>=1.0"]
-anthropic = ["anthropic>=0.39"]
-gemini = ["google-genai>=0.3"]
-server = ["fastapi>=0.110", "uvicorn>=0.29", "python-multipart>=0.0.31", "starlette>=1.3.1"]
-mcp = ["mcp>=1.0,<2", "cryptography>=50.0.0", "httplib2>=0.32.0"]
-keyring = ["keyring>=25.6.0"]
-dev = ["pytest>=8.0", "ruff>=0.6", "mypy>=1.10", "bandit>=1.7", "build==1.5.0", "cryptography>=50.0.0", "defusedxml>=0.7", "fastapi>=0.110", "uvicorn>=0.29", "httpx>=0.27", "jsonschema==4.26.0", "pygments>=2.20.0", "pyyaml>=6.0", "rfc8785==0.1.4"]
-
-[dependency-groups]
-recovery = [
-  "cryptography==50.0.0",
-  "jsonschema==4.26.0",
-  "pypi-attestations==0.0.30",
-  "rfc8785==0.1.4",
+ui = [
+  "fastapi>=0.115",
+  "uvicorn>=0.30",
 ]
-release = ["cyclonedx-bom==7.3.0", "pip-audit==2.10.1", "pyinstaller==6.21.0", "pypi-attestations==0.0.30", "twine==6.2.0"]
+all = [
+  "fastembed>=0.5",
+  "sqlite-vec>=0.1.6",
+  "fastapi>=0.115",
+  "uvicorn>=0.30",
+]
+dev = [
+  "pytest>=8.0",
+  "ruff>=0.6",
+  "mypy>=1.10",
+  "fastapi>=0.115",
+  "uvicorn>=0.30",
+]
 
 [project.scripts]
-nested-memvid = "nested_memvid_agent.cli:main"
-nest-agent = "nested_memvid_agent.cli:main"
-kestrel = "nested_memvid_agent.launcher:main"
+kestrel = "kestrel.cli:main"
 
 [project.urls]
 Homepage = "https://github.com/John-MiracleWorker/Kestrel"
-Documentation = "https://github.com/John-MiracleWorker/Kestrel#documentation-map"
 Repository = "https://github.com/John-MiracleWorker/Kestrel"
 Issues = "https://github.com/John-MiracleWorker/Kestrel/issues"
-Changelog = "https://github.com/John-MiracleWorker/Kestrel/blob/main/CHANGELOG.md"
-Security = "https://github.com/John-MiracleWorker/Kestrel/security/policy"
 
-[tool.setuptools.packages.find]
-where = ["src"]
-
-[tool.setuptools.package-data]
-nested_memvid_agent = [
-  "prompts/*.md",
-  "web_dist/index.html",
-  "web_dist/assets/*",
-  "web_dist/THIRD_PARTY_NOTICES.txt",
-]
+[tool.hatch.build.targets.wheel]
+packages = ["src/kestrel"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
@@ -88,12 +68,7 @@ ignore = ["E501"]
 python_version = "3.11"
 strict = true
 warn_unused_ignores = true
-exclude = ["build", "dist"]
 
 [[tool.mypy.overrides]]
-module = ["uvicorn"]
-ignore_missing_imports = true
-
-[[tool.mypy.overrides]]
-module = ["numpy", "sentence_transformers"]
+module = ["numpy", "sqlite_vec", "fastembed", "uvicorn"]
 ignore_missing_imports = true
