@@ -1,0 +1,158 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>Kestrel v2 — Engineering Agent Workbench</title>
+<style>
+:root { --bg:#0d1117; --panel:#161b22; --border:#30363d; --text:#e6edf3; --muted:#8b949e; --accent:#3fb950; --blue:#58a6ff; --warn:#d29922; --red:#f85149; }
+* { box-sizing:border-box; }
+body { margin:0; font-family:ui-sans-serif,system-ui,-apple-system,sans-serif; background:var(--bg); color:var(--text); }
+header { display:flex; align-items:center; justify-content:space-between; padding:14px 24px; border-bottom:1px solid var(--border); background:var(--panel); }
+header h1 { margin:0; font-size:18px; letter-spacing:0.3px; }
+.badge { font-size:12px; padding:3px 8px; border-radius:999px; background:#21262d; color:var(--blue); border:1px solid var(--border); }
+nav { display:flex; gap:8px; padding:12px 24px; border-bottom:1px solid var(--border); }
+nav button { background:transparent; color:var(--muted); border:1px solid transparent; padding:7px 14px; border-radius:6px; cursor:pointer; font-weight:600; }
+nav button.active { color:var(--text); background:var(--panel); border-color:var(--border); }
+main { max-width:1100px; margin:20px auto; padding:0 20px; }
+.card { background:var(--panel); border:1px solid var(--border); border-radius:10px; padding:16px; margin-bottom:16px; }
+textarea, input, select { width:100%; background:#0d1117; color:var(--text); border:1px solid var(--border); border-radius:6px; padding:10px; font-family:inherit; }
+button.primary { background:var(--accent); color:#041206; border:none; padding:9px 16px; border-radius:6px; font-weight:700; cursor:pointer; }
+button.secondary { background:#21262d; color:var(--text); border:1px solid var(--border); padding:7px 12px; border-radius:6px; cursor:pointer; }
+button.danger { background:#3d1a1a; color:var(--red); border:1px solid var(--red); padding:5px 10px; border-radius:6px; cursor:pointer; font-size:12px; }
+pre { background:#090c10; border:1px solid var(--border); border-radius:6px; padding:12px; overflow:auto; font-size:12.5px; white-space:pre-wrap; }
+.row { display:flex; gap:10px; align-items:center; flex-wrap:wrap; margin-top:10px; }
+.grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(260px,1fr)); gap:12px; }
+.hidden { display:none; }
+.pill { display:inline-block; padding:2px 7px; border-radius:4px; font-size:11px; font-weight:700; text-transform:uppercase; background:#21262d; }
+.pill.semantic { color:#58a6ff; } .pill.procedural { color:#3fb950; } .pill.policy { color:#f85149; } .pill.episodic { color:#d29922; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Kestrel v2 <span style="color:var(--muted);font-weight:400;font-size:14px;">Local Engineering Agent</span></h1>
+  <div id="status-bar" class="badge">Loading...</div>
+</header>
+<nav>
+  <button class="active" onclick="showTab('chat', this)">Chat &amp; Mission</button>
+  <button onclick="showTab('memory', this)">6-Tier Memory &amp; Playbooks</button>
+  <button onclick="showTab('flock', this)">Adaptive Flock</button>
+  <button onclick="showTab('demo', this)">Two-Task Proof Demo</button>
+</nav>
+<main>
+  <section id="tab-chat">
+    <div class="card">
+      <h3 style="margin-top:0">Ask Kestrel or Launch a Worktree Mission</h3>
+      <textarea id="chat-input" rows="3" placeholder="Describe a bug to fix, question about this repo, or engineering objective..."></textarea>
+      <div class="row">
+        <button class="primary" onclick="sendChat()">Send Chat</button>
+        <button class="secondary" onclick="sendMission()">Run Governed Mission</button>
+      </div>
+    </div>
+    <div id="chat-output" class="card hidden"><pre id="chat-pre"></pre></div>
+    <div class="card">
+      <h4 style="margin-top:0">Recent Runs</h4>
+      <div id="runs-list" style="color:var(--muted);font-size:13px;">Loading...</div>
+    </div>
+  </section>
+
+  <section id="tab-memory" class="hidden">
+    <div class="card">
+      <div class="row" style="margin-top:0">
+        <input id="mem-query" placeholder="Hybrid FTS5 + vector search across all 6 tiers..." style="flex:1" />
+        <button class="primary" onclick="searchMemory()">Search</button>
+        <button class="secondary" onclick="loadMemory()">List All</button>
+      </div>
+    </div>
+    <div id="mem-list"></div>
+  </section>
+
+  <section id="tab-flock" class="hidden">
+    <div class="card">
+      <h3 style="margin-top:0">Preview Adaptive Flock Role Routing</h3>
+      <div class="row" style="margin-top:0">
+        <input id="flock-obj" value="Fix failing parser unit test and verify with pytest" style="flex:1" />
+        <button class="primary" onclick="previewFlock()">Preview Route</button>
+      </div>
+      <pre id="flock-pre" style="margin-top:12px">Click "Preview Route" to inspect Planner, Executor, Independent Reviewer, and rejected models.</pre>
+    </div>
+  </section>
+
+  <section id="tab-demo" class="hidden">
+    <div class="card">
+      <h3 style="margin-top:0">Reproducible Two-Task Governed Learning + Flock Proof</h3>
+      <p style="color:var(--muted);font-size:14px;">Runs Mission 1 (cold start failure -> isolated worktree patch -> real pytest -> independent review -> Playbook promoted), Mission 2 (Playbook triggered -> solved in fewer tool calls), and 1-click Rollback verification — with zero API keys.</p>
+      <button class="primary" onclick="runDemo()">Run Live Proof Demo</button>
+      <pre id="demo-pre" style="margin-top:12px" class="hidden"></pre>
+    </div>
+  </section>
+</main>
+<script>
+function showTab(name, btn) {
+  document.querySelectorAll('main section').forEach(s => s.classList.add('hidden'));
+  document.getElementById('tab-' + name).classList.remove('hidden');
+  document.querySelectorAll('nav button').forEach(b => b.classList.remove('active'));
+  btn.classList.add('active');
+  if (name === 'memory') loadMemory();
+}
+async function refreshStatus() {
+  const s = await (await fetch('/api/status')).json();
+  const vec = s.memory.sqlite_vec_enabled ? 'sqlite-vec' : 'numpy-vec';
+  document.getElementById('status-bar').textContent = `${s.models.length} model(s) · Flock: ${s.flock_mode} · SQLite FTS5 + ${vec}`;
+  const runs = await (await fetch('/api/runs')).json();
+  document.getElementById('runs-list').innerHTML = runs.length
+    ? runs.slice(0, 8).map(r => `<div style="padding:6px 0;border-bottom:1px solid #21262d"><b>[${r.mode}]</b> ${r.objective} <span class="badge">${r.status}</span></div>`).join('')
+    : 'No runs yet.';
+}
+async function sendChat() {
+  const msg = document.getElementById('chat-input').value.trim();
+  if (!msg) return;
+  const out = await (await fetch('/api/chat', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({message:msg})})).json();
+  document.getElementById('chat-output').classList.remove('hidden');
+  document.getElementById('chat-pre').textContent = JSON.stringify(out, null, 2);
+  refreshStatus();
+}
+async function sendMission() {
+  const obj = document.getElementById('chat-input').value.trim();
+  if (!obj) return;
+  const out = await (await fetch('/api/missions', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({objective:obj})})).json();
+  document.getElementById('chat-output').classList.remove('hidden');
+  document.getElementById('chat-pre').textContent = JSON.stringify(out, null, 2);
+  refreshStatus();
+}
+function renderRecords(items) {
+  const el = document.getElementById('mem-list');
+  if (!items.length) { el.innerHTML = '<div class="card">No memory records yet.</div>'; return; }
+  el.innerHTML = items.map(item => {
+    const r = item.record || item;
+    const score = item.score ? ` · score=${item.score}` : '';
+    const rb = r.playbook_status && r.active ? `<button class="danger" onclick="rollback('${r.id}')">Rollback</button>` : '';
+    return `<div class="card"><div class="row" style="justify-content:space-between;margin:0"><div><span class="pill ${r.layer}">${r.layer}</span> <b>${r.title}</b> <span style="color:var(--muted);font-size:12px">(${r.id}${score})</span></div>${rb}</div><p style="margin:8px 0 0;font-size:13.5px;color:#c9d1d9">${r.content}</p></div>`;
+  }).join('');
+}
+async function loadMemory() { renderRecords(await (await fetch('/api/memory')).json()); }
+async function searchMemory() {
+  const q = document.getElementById('mem-query').value.trim();
+  if (!q) return loadMemory();
+  renderRecords(await (await fetch('/api/memory/search?q=' + encodeURIComponent(q))).json());
+}
+async function rollback(id) {
+  await fetch('/api/memory/playbooks/' + id + '/rollback', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({reason:'workbench_rollback'})});
+  loadMemory();
+}
+async function previewFlock() {
+  const obj = document.getElementById('flock-obj').value;
+  const out = await (await fetch('/api/flock/preview', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({objective:obj})})).json();
+  document.getElementById('flock-pre').textContent = JSON.stringify(out, null, 2);
+}
+async function runDemo() {
+  const pre = document.getElementById('demo-pre');
+  pre.classList.remove('hidden');
+  pre.textContent = 'Running two-task learning + Flock + rollback proof...';
+  const out = await (await fetch('/api/demo', {method:'POST'})).json();
+  pre.textContent = JSON.stringify(out, null, 2);
+}
+refreshStatus();
+</script>
+</body>
+</html>
