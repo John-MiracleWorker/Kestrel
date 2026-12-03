@@ -334,6 +334,51 @@ class NestedLearningEngine:
         )
         return self.store.put(record)
 
+    def import_markdown_dir(self, directory: Path, *, project_id: str | None = None) -> list[str]:
+        """Safely import Markdown notes (e.g. OpenClaw/Obsidian) as untrusted episodic records."""
+        root = Path(directory).expanduser().resolve()
+        if not root.is_dir():
+            raise ValueError(f"Not a directory: {directory}")
+        imported_ids: list[str] = []
+        for md_file in sorted(root.rglob("*.md")):
+            text = md_file.read_text(encoding="utf-8", errors="replace").strip()
+            if not text:
+                continue
+            first_line = next((ln.lstrip("# ").strip() for ln in text.splitlines() if ln.strip()), md_file.stem)
+            rec_id = self.store.put(
+                MemoryRecord(
+                    title=first_line[:120] or md_file.stem,
+                    content=text[:12_000],
+                    layer=MemoryLayer.EPISODIC,
+                    kind=MemoryKind.EVENT,
+                    project_id=project_id,
+                    confidence=0.55,
+                    importance=0.55,
+                    promotion_status="imported_untrusted",
+                    evidence=[EvidenceRef(source="markdown_import", locator=str(md_file.relative_to(root)))],
+                    tags={"imported": "markdown"},
+                )
+            )
+            imported_ids.append(rec_id)
+        return imported_ids
+
+    def add_policy_rule(self, *, title: str, rule: str, approved_by_user: bool) -> PromotionDecision:
+        """Create a Policy-tier constraint strictly requiring explicit human approval."""
+        return self.promote(
+            LearningProposal(
+                title=title,
+                content=rule,
+                kind=MemoryKind.POLICY,
+                target_layer=MemoryLayer.POLICY,
+                importance=0.95,
+                evidence=ValidationEvidence(
+                    human_explicit=True,
+                    approved_policy_write=approved_by_user,
+                    refs=(EvidenceRef(source="operator_policy", locator="cli_or_ui"),),
+                ),
+            )
+        )
+
 
 def _normalize_key(text: str) -> str:
     return " ".join(re.findall(r"[a-z0-9_]+", text.lower()))[:80]

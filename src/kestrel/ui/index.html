@@ -8,48 +8,80 @@
 :root { --bg:#0d1117; --panel:#161b22; --border:#30363d; --text:#e6edf3; --muted:#8b949e; --accent:#3fb950; --blue:#58a6ff; --warn:#d29922; --red:#f85149; }
 * { box-sizing:border-box; }
 body { margin:0; font-family:ui-sans-serif,system-ui,-apple-system,sans-serif; background:var(--bg); color:var(--text); }
-header { display:flex; align-items:center; justify-content:space-between; padding:14px 24px; border-bottom:1px solid var(--border); background:var(--panel); }
+header { display:flex; align-items:center; justify-content:space-between; padding:14px 24px; border-bottom:1px solid var(--border); background:var(--panel); gap:12px; flex-wrap:wrap; }
 header h1 { margin:0; font-size:18px; letter-spacing:0.3px; }
-.badge { font-size:12px; padding:3px 8px; border-radius:999px; background:#21262d; color:var(--blue); border:1px solid var(--border); }
-nav { display:flex; gap:8px; padding:12px 24px; border-bottom:1px solid var(--border); }
+.badge { font-size:12px; padding:3px 9px; border-radius:999px; background:#21262d; color:var(--blue); border:1px solid var(--border); }
+.badge.warn { color:var(--warn); border-color:var(--warn); }
+nav { display:flex; gap:8px; padding:12px 24px; border-bottom:1px solid var(--border); flex-wrap:wrap; }
 nav button { background:transparent; color:var(--muted); border:1px solid transparent; padding:7px 14px; border-radius:6px; cursor:pointer; font-weight:600; }
 nav button.active { color:var(--text); background:var(--panel); border-color:var(--border); }
-main { max-width:1100px; margin:20px auto; padding:0 20px; }
+main { max-width:1120px; margin:20px auto; padding:0 20px; }
 .card { background:var(--panel); border:1px solid var(--border); border-radius:10px; padding:16px; margin-bottom:16px; }
-textarea, input, select { width:100%; background:#0d1117; color:var(--text); border:1px solid var(--border); border-radius:6px; padding:10px; font-family:inherit; }
-button.primary { background:var(--accent); color:#041206; border:none; padding:9px 16px; border-radius:6px; font-weight:700; cursor:pointer; }
-button.secondary { background:#21262d; color:var(--text); border:1px solid var(--border); padding:7px 12px; border-radius:6px; cursor:pointer; }
+textarea, input, select { background:#0d1117; color:var(--text); border:1px solid var(--border); border-radius:6px; padding:9px 10px; font-family:inherit; font-size:13.5px; }
+textarea { width:100%; }
+button.primary { background:var(--accent); color:#041206; border:none; padding:8px 15px; border-radius:6px; font-weight:700; cursor:pointer; }
+button.secondary { background:#21262d; color:var(--text); border:1px solid var(--border); padding:7px 12px; border-radius:6px; cursor:pointer; font-size:13px; }
 button.danger { background:#3d1a1a; color:var(--red); border:1px solid var(--red); padding:5px 10px; border-radius:6px; cursor:pointer; font-size:12px; }
-pre { background:#090c10; border:1px solid var(--border); border-radius:6px; padding:12px; overflow:auto; font-size:12.5px; white-space:pre-wrap; }
+pre { background:#090c10; border:1px solid var(--border); border-radius:6px; padding:12px; overflow:auto; font-size:12.5px; white-space:pre-wrap; margin:8px 0 0; }
 .row { display:flex; gap:10px; align-items:center; flex-wrap:wrap; margin-top:10px; }
-.grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(260px,1fr)); gap:12px; }
 .hidden { display:none; }
 .pill { display:inline-block; padding:2px 7px; border-radius:4px; font-size:11px; font-weight:700; text-transform:uppercase; background:#21262d; }
-.pill.semantic { color:#58a6ff; } .pill.procedural { color:#3fb950; } .pill.policy { color:#f85149; } .pill.episodic { color:#d29922; }
+.pill.semantic { color:#58a6ff; } .pill.procedural { color:#3fb950; } .pill.policy { color:#f85149; } .pill.episodic { color:#d29922; } .pill.self { color:#d2a8ff; } .pill.working { color:#8b949e; }
+.diff-box { background:#090c10; border:1px solid var(--border); border-radius:6px; padding:10px; font-family:ui-monospace,SFMono-Regular,monospace; font-size:12px; overflow:auto; margin-top:10px; }
+.diff-add { color:#3fb950; background:rgba(63,185,80,0.12); display:block; }
+.diff-del { color:#f85149; background:rgba(248,81,73,0.12); display:block; }
+.diff-hunk { color:#58a6ff; display:block; font-weight:600; }
+.diff-ctx { color:#c9d1d9; display:block; }
+table { width:100%; border-collapse:collapse; font-size:12.5px; margin-top:10px; }
+th, td { text-align:left; padding:7px 8px; border-bottom:1px solid #21262d; }
+th { color:var(--muted); font-weight:600; }
+label.chk { display:inline-flex; align-items:center; gap:6px; font-size:13px; color:var(--muted); cursor:pointer; }
 </style>
 </head>
 <body>
 <header>
   <h1>Kestrel v2 <span style="color:var(--muted);font-weight:400;font-size:14px;">Local Engineering Agent</span></h1>
-  <div id="status-bar" class="badge">Loading...</div>
+  <div class="row" style="margin:0">
+    <span id="approval-badge" class="badge warn hidden">0 pending approvals</span>
+    <div id="status-bar" class="badge">Loading...</div>
+  </div>
 </header>
 <nav>
-  <button class="active" onclick="showTab('chat', this)">Chat &amp; Mission</button>
+  <button class="active" onclick="showTab('chat', this)">Chat, Missions &amp; Approvals</button>
   <button onclick="showTab('memory', this)">6-Tier Memory &amp; Playbooks</button>
   <button onclick="showTab('flock', this)">Adaptive Flock</button>
-  <button onclick="showTab('demo', this)">Two-Task Proof Demo</button>
+  <button onclick="showTab('demo', this)">MCP &amp; Two-Task Proof</button>
 </nav>
 <main>
   <section id="tab-chat">
     <div class="card">
-      <h3 style="margin-top:0">Ask Kestrel or Launch a Worktree Mission</h3>
-      <textarea id="chat-input" rows="3" placeholder="Describe a bug to fix, question about this repo, or engineering objective..."></textarea>
+      <div class="row" style="justify-content:space-between;margin:0 0 8px">
+        <h3 style="margin:0">Ask Kestrel or Launch a Governed Worktree Mission</h3>
+        <span id="session-pill" class="badge">session: new</span>
+      </div>
+      <textarea id="chat-input" rows="3" placeholder="Ask a question, say 'Remember: ...' to store a semantic fact, or launch a governed worktree mission..."></textarea>
       <div class="row">
-        <button class="primary" onclick="sendChat()">Send Chat</button>
+        <button class="primary" onclick="sendChatStream()">Stream Chat (SSE)</button>
         <button class="secondary" onclick="sendMission()">Run Governed Mission</button>
+        <input id="mission-test-cmd" placeholder="Optional test cmd (e.g. pytest -q)" style="flex:1;min-width:190px" />
+        <label class="chk"><input type="checkbox" id="mission-apply" /> Apply patch if approved</label>
+        <button class="secondary" onclick="resetSession()">New Session</button>
       </div>
     </div>
-    <div id="chat-output" class="card hidden"><pre id="chat-pre"></pre></div>
+
+    <div id="approvals-card" class="card hidden" style="border-color:var(--warn)">
+      <h4 style="margin:0 0 8px;color:var(--warn)">Pending Exact-Call Approvals</h4>
+      <div id="approvals-list"></div>
+    </div>
+
+    <div id="chat-output" class="card hidden">
+      <div class="row" style="justify-content:space-between;margin:0 0 6px">
+        <strong id="chat-meta">Response</strong>
+      </div>
+      <pre id="chat-pre"></pre>
+      <div id="diff-view" class="diff-box hidden"></div>
+    </div>
+
     <div class="card">
       <h4 style="margin-top:0">Recent Runs</h4>
       <div id="runs-list" style="color:var(--muted);font-size:13px;">Loading...</div>
@@ -59,9 +91,27 @@ pre { background:#090c10; border:1px solid var(--border); border-radius:6px; pad
   <section id="tab-memory" class="hidden">
     <div class="card">
       <div class="row" style="margin-top:0">
-        <input id="mem-query" placeholder="Hybrid FTS5 + vector search across all 6 tiers..." style="flex:1" />
+        <input id="mem-query" placeholder="Hybrid FTS5 + vector search across all 6 tiers..." style="flex:1;min-width:220px" />
+        <select id="mem-layer" onchange="loadMemory()">
+          <option value="">All 6 Layers</option>
+          <option value="working">working</option>
+          <option value="episodic">episodic</option>
+          <option value="semantic">semantic</option>
+          <option value="procedural">procedural (Playbooks)</option>
+          <option value="self">self</option>
+          <option value="policy">policy</option>
+        </select>
         <button class="primary" onclick="searchMemory()">Search</button>
-        <button class="secondary" onclick="loadMemory()">List All</button>
+        <button class="secondary" onclick="loadMemory()">List</button>
+      </div>
+    </div>
+    <div class="card">
+      <h4 style="margin:0 0 8px">Add Human-Approved Policy Rule</h4>
+      <div class="row" style="margin:0">
+        <input id="pol-title" placeholder="Policy title (e.g. Never push to main)" style="flex:1;min-width:180px" />
+        <input id="pol-rule" placeholder="Rule body..." style="flex:2;min-width:240px" />
+        <label class="chk"><input type="checkbox" id="pol-confirm" /> Confirm policy write</label>
+        <button class="secondary" onclick="addPolicy()">Save Policy</button>
       </div>
     </div>
     <div id="mem-list"></div>
@@ -76,48 +126,152 @@ pre { background:#090c10; border:1px solid var(--border); border-radius:6px; pad
       </div>
       <pre id="flock-pre" style="margin-top:12px">Click "Preview Route" to inspect Planner, Executor, Independent Reviewer, and rejected models.</pre>
     </div>
+    <div class="card">
+      <h4 style="margin:0">Empirical Flock Route Outcomes</h4>
+      <div id="flock-outcomes" style="color:var(--muted);font-size:13px;margin-top:8px">Loading...</div>
+    </div>
   </section>
 
   <section id="tab-demo" class="hidden">
     <div class="card">
       <h3 style="margin-top:0">Reproducible Two-Task Governed Learning + Flock Proof</h3>
-      <p style="color:var(--muted);font-size:14px;">Runs Mission 1 (cold start failure -> isolated worktree patch -> real pytest -> independent review -> Playbook promoted), Mission 2 (Playbook triggered -> solved in fewer tool calls), and 1-click Rollback verification — with zero API keys.</p>
+      <p style="color:var(--muted);font-size:14px;">Runs Mission 1 (cold start -> isolated worktree patch -> real pytest -> independent review -> Playbook promoted), Mission 2 (Playbook triggered -> solved in fewer tool calls), and 1-click Rollback verification with zero API keys.</p>
       <button class="primary" onclick="runDemo()">Run Live Proof Demo</button>
-      <pre id="demo-pre" style="margin-top:12px" class="hidden"></pre>
+      <pre id="demo-pre" class="hidden"></pre>
+    </div>
+    <div class="card">
+      <h4 style="margin-top:0">Connected MCP Servers &amp; Tools</h4>
+      <pre id="mcp-pre">Loading...</pre>
     </div>
   </section>
 </main>
 <script>
+let currentSessionId = null;
+function esc(s) {
+  return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+}
+function renderDiff(diffText) {
+  const box = document.getElementById('diff-view');
+  if (!diffText || !diffText.trim()) { box.classList.add('hidden'); return; }
+  box.classList.remove('hidden');
+  box.innerHTML = diffText.split('\n').map(line => {
+    const cls = line.startsWith('+') && !line.startsWith('+++') ? 'diff-add'
+      : line.startsWith('-') && !line.startsWith('---') ? 'diff-del'
+      : line.startsWith('@@') ? 'diff-hunk' : 'diff-ctx';
+    return `<span class="${cls}">${esc(line || ' ')}</span>`;
+  }).join('');
+}
+function resetSession() {
+  currentSessionId = null;
+  document.getElementById('session-pill').textContent = 'session: new';
+}
 function showTab(name, btn) {
   document.querySelectorAll('main section').forEach(s => s.classList.add('hidden'));
   document.getElementById('tab-' + name).classList.remove('hidden');
   document.querySelectorAll('nav button').forEach(b => b.classList.remove('active'));
   btn.classList.add('active');
   if (name === 'memory') loadMemory();
+  if (name === 'flock') loadFlockOutcomes();
+  if (name === 'demo') loadMcp();
 }
 async function refreshStatus() {
   const s = await (await fetch('/api/status')).json();
   const vec = s.memory.sqlite_vec_enabled ? 'sqlite-vec' : 'numpy-vec';
-  document.getElementById('status-bar').textContent = `${s.models.length} model(s) · Flock: ${s.flock_mode} · SQLite FTS5 + ${vec}`;
+  document.getElementById('status-bar').textContent = `${s.models.length} model(s) · Flock: ${s.flock_mode} · FTS5 + ${vec} · MCP: ${s.mcp_tool_count}`;
+  const ab = document.getElementById('approval-badge');
+  if (s.pending_approvals > 0) { ab.textContent = `${s.pending_approvals} pending approval(s)`; ab.classList.remove('hidden'); }
+  else { ab.classList.add('hidden'); }
+  await loadApprovals();
   const runs = await (await fetch('/api/runs')).json();
   document.getElementById('runs-list').innerHTML = runs.length
-    ? runs.slice(0, 8).map(r => `<div style="padding:6px 0;border-bottom:1px solid #21262d"><b>[${r.mode}]</b> ${r.objective} <span class="badge">${r.status}</span></div>`).join('')
+    ? runs.slice(0, 8).map(r => `<div style="padding:6px 0;border-bottom:1px solid #21262d"><b>[${esc(r.mode)}]</b> ${esc(r.objective)} <span class="badge">${esc(r.status)}</span></div>`).join('')
     : 'No runs yet.';
 }
-async function sendChat() {
+async function loadApprovals() {
+  const list = await (await fetch('/api/approvals?status=pending')).json();
+  const card = document.getElementById('approvals-card');
+  if (!list.length) { card.classList.add('hidden'); return; }
+  card.classList.remove('hidden');
+  document.getElementById('approvals-list').innerHTML = list.map(a => `
+    <div style="padding:8px 0;border-bottom:1px solid #21262d">
+      <div class="row" style="justify-content:space-between;margin:0">
+        <div><b>${esc(a.tool_name)}</b> <span class="pill policy">${esc(a.risk_level)}</span> <span style="color:var(--muted);font-size:12px">sha256:${esc(a.args_sha256.slice(0,12))}</span></div>
+        <div class="row" style="margin:0">
+          <button class="primary" onclick="decideApproval('${a.approval_id}', true)">Approve &amp; Execute</button>
+          <button class="danger" onclick="decideApproval('${a.approval_id}', false)">Deny</button>
+        </div>
+      </div>
+      <pre>${esc(JSON.stringify(a.args, null, 2))}</pre>
+    </div>
+  `).join('');
+}
+async function decideApproval(id, approved) {
+  const out = await (await fetch('/api/approvals/' + id, {
+    method:'POST', headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({approved, reason: approved ? 'workbench_approved' : 'workbench_denied'})
+  })).json();
+  document.getElementById('chat-output').classList.remove('hidden');
+  document.getElementById('chat-meta').textContent = `Approval ${id} -> ${out.status}`;
+  document.getElementById('chat-pre').textContent = JSON.stringify(out.tool_result || out, null, 2);
+  renderDiff('');
+  refreshStatus();
+}
+async function sendChatStream() {
   const msg = document.getElementById('chat-input').value.trim();
   if (!msg) return;
-  const out = await (await fetch('/api/chat', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({message:msg})})).json();
   document.getElementById('chat-output').classList.remove('hidden');
-  document.getElementById('chat-pre').textContent = JSON.stringify(out, null, 2);
+  document.getElementById('chat-meta').textContent = 'Streaming response...';
+  const pre = document.getElementById('chat-pre');
+  pre.textContent = '';
+  renderDiff('');
+  const resp = await fetch('/api/chat/stream', {
+    method:'POST', headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({message:msg, session_id: currentSessionId})
+  });
+  const reader = resp.body.getReader();
+  const dec = new TextDecoder();
+  let buf = '';
+  while (true) {
+    const {done, value} = await reader.read();
+    if (done) break;
+    buf += dec.decode(value, {stream:true});
+    const frames = buf.split('\n\n');
+    buf = frames.pop() || '';
+    for (const f of frames) {
+      const evLine = f.split('\n').find(l => l.startsWith('event: '));
+      const dataLine = f.split('\n').find(l => l.startsWith('data: '));
+      if (!evLine || !dataLine) continue;
+      const ev = evLine.slice(7).trim();
+      const data = JSON.parse(dataLine.slice(6));
+      if (ev === 'token') pre.textContent += data.token;
+      else if (ev === 'done') {
+        currentSessionId = data.session_id;
+        document.getElementById('session-pill').textContent = `session: ${currentSessionId}`;
+        document.getElementById('chat-meta').textContent = `${data.model_id} · ${data.stop_reason} · hits=${data.memory_hits}`;
+        if (!pre.textContent) pre.textContent = data.answer;
+      } else if (ev === 'error') {
+        pre.textContent = 'ERROR: ' + data.error;
+      }
+    }
+  }
   refreshStatus();
 }
 async function sendMission() {
   const obj = document.getElementById('chat-input').value.trim();
   if (!obj) return;
-  const out = await (await fetch('/api/missions', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({objective:obj})})).json();
+  const testCmd = document.getElementById('mission-test-cmd').value.trim() || null;
+  const apply = document.getElementById('mission-apply').checked;
   document.getElementById('chat-output').classList.remove('hidden');
-  document.getElementById('chat-pre').textContent = JSON.stringify(out, null, 2);
+  document.getElementById('chat-meta').textContent = 'Running governed worktree mission...';
+  document.getElementById('chat-pre').textContent = '';
+  renderDiff('');
+  const out = await (await fetch('/api/missions', {
+    method:'POST', headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({objective:obj, test_command:testCmd, apply_on_approve:apply})
+  })).json();
+  document.getElementById('chat-meta').textContent = `Mission ${out.run_id} · ${out.status} · tests=${out.validation_passed} · review=${out.review_verdict}`;
+  document.getElementById('chat-pre').textContent = JSON.stringify({...out, diff: out.diff ? '(rendered below)' : ''}, null, 2);
+  renderDiff(out.diff || '');
   refreshStatus();
 }
 function renderRecords(items) {
@@ -126,15 +280,45 @@ function renderRecords(items) {
   el.innerHTML = items.map(item => {
     const r = item.record || item;
     const score = item.score ? ` · score=${item.score}` : '';
+    const stats = r.playbook_status ? ` · [${r.playbook_status}] +${r.helpful_count}/-${r.harmful_count}` : '';
+    const skillBtn = r.playbook_status ? `<button class="secondary" onclick="viewSkill('${r.id}')">SKILL.md</button>` : '';
     const rb = r.playbook_status && r.active ? `<button class="danger" onclick="rollback('${r.id}')">Rollback</button>` : '';
-    return `<div class="card"><div class="row" style="justify-content:space-between;margin:0"><div><span class="pill ${r.layer}">${r.layer}</span> <b>${r.title}</b> <span style="color:var(--muted);font-size:12px">(${r.id}${score})</span></div>${rb}</div><p style="margin:8px 0 0;font-size:13.5px;color:#c9d1d9">${r.content}</p></div>`;
+    return `<div class="card"><div class="row" style="justify-content:space-between;margin:0"><div><span class="pill ${esc(r.layer)}">${esc(r.layer)}</span> <b>${esc(r.title)}</b> <span style="color:var(--muted);font-size:12px">(${esc(r.id)}${score}${esc(stats)})</span></div><div class="row" style="margin:0">${skillBtn}${rb}</div></div><p style="margin:8px 0 0;font-size:13.5px;color:#c9d1d9">${esc(r.content)}</p><pre id="skill-${r.id}" class="hidden"></pre></div>`;
   }).join('');
 }
-async function loadMemory() { renderRecords(await (await fetch('/api/memory')).json()); }
+async function viewSkill(id) {
+  const pre = document.getElementById('skill-' + id);
+  if (!pre.classList.contains('hidden')) { pre.classList.add('hidden'); return; }
+  const out = await (await fetch('/api/memory/playbooks/' + id + '/skill')).json();
+  pre.textContent = out.skill_md || '';
+  pre.classList.remove('hidden');
+}
+async function loadMemory() {
+  const layer = document.getElementById('mem-layer').value;
+  const qs = layer ? '?layer=' + encodeURIComponent(layer) : '';
+  renderRecords(await (await fetch('/api/memory' + qs)).json());
+}
 async function searchMemory() {
   const q = document.getElementById('mem-query').value.trim();
+  const layer = document.getElementById('mem-layer').value;
   if (!q) return loadMemory();
-  renderRecords(await (await fetch('/api/memory/search?q=' + encodeURIComponent(q))).json());
+  const qs = '?q=' + encodeURIComponent(q) + (layer ? '&layer=' + encodeURIComponent(layer) : '');
+  renderRecords(await (await fetch('/api/memory/search' + qs)).json());
+}
+async function addPolicy() {
+  const title = document.getElementById('pol-title').value.trim();
+  const rule = document.getElementById('pol-rule').value.trim();
+  const approved_by_user = document.getElementById('pol-confirm').checked;
+  if (!title || !rule) return;
+  const resp = await fetch('/api/memory/policy', {
+    method:'POST', headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({title, rule, approved_by_user})
+  });
+  if (!resp.ok) { alert((await resp.json()).detail || 'Policy write rejected'); return; }
+  document.getElementById('pol-title').value = '';
+  document.getElementById('pol-rule').value = '';
+  document.getElementById('pol-confirm').checked = false;
+  loadMemory();
 }
 async function rollback(id) {
   await fetch('/api/memory/playbooks/' + id + '/rollback', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({reason:'workbench_rollback'})});
@@ -144,6 +328,17 @@ async function previewFlock() {
   const obj = document.getElementById('flock-obj').value;
   const out = await (await fetch('/api/flock/preview', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({objective:obj})})).json();
   document.getElementById('flock-pre').textContent = JSON.stringify(out, null, 2);
+}
+async function loadFlockOutcomes() {
+  const rows = await (await fetch('/api/flock/outcomes?limit=30')).json();
+  const el = document.getElementById('flock-outcomes');
+  if (!rows.length) { el.textContent = 'No empirical route outcomes recorded yet.'; return; }
+  el.innerHTML = '<table><tr><th>Role</th><th>Task</th><th>Model</th><th>Family</th><th>Success</th><th>Validated</th><th>Cost ($)</th></tr>' +
+    rows.map(r => `<tr><td>${esc(r.role)}</td><td>${esc(r.task_family)}</td><td>${esc(r.model_id)}</td><td>${esc(r.family)}</td><td>${r.success ? 'yes' : 'no'}</td><td>${r.validated ? 'yes' : 'no'}</td><td>${Number(r.cost_usd).toFixed(5)}</td></tr>`).join('') + '</table>';
+}
+async function loadMcp() {
+  const out = await (await fetch('/api/mcp')).json();
+  document.getElementById('mcp-pre').textContent = JSON.stringify(out, null, 2);
 }
 async function runDemo() {
   const pre = document.getElementById('demo-pre');

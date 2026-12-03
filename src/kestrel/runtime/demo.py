@@ -134,12 +134,12 @@ def run_flagship_demo() -> dict[str, Any]:
                     if len(tool_msgs) == 2:
                         return make_tool_call_response(
                             "shell.run",
-                            {"command": f"{sys.executable} -m pytest -q tests/test_kv_parser.py"},
+                            {"command": f"{sys.executable} -m unittest tests/test_kv_parser.py"},
                             call_id="m1_3",
                             model=spec.model,
                         )
                     if len(tool_msgs) == 3:
-                        # Diagnoses \r\n from pytest failure and fixes properly!
+                        # Diagnoses \r\n from test failure and fixes properly!
                         return make_tool_call_response(
                             "file.patch",
                             {"path": "src/kv_parser.py", "old_text": "val = parts[1].strip(' ')", "new_text": "val = parts[1].strip()"},
@@ -165,7 +165,7 @@ def run_flagship_demo() -> dict[str, Any]:
 
         agent = KestrelAgent(cfg, provider_factory=provider_factory)
         try:
-            pytest_cmd = f"{sys.executable} -m pytest -q"
+            test_runner = f"{sys.executable} -m unittest"
             pb_proposal = LearningProposal(
                 title="Normalize CRLF line endings in text parsers",
                 content="Always call .strip() or normalize \\r\\n -> \\n on parsed values in parser modules to prevent Windows CRLF failures.",
@@ -176,7 +176,7 @@ def run_flagship_demo() -> dict[str, Any]:
                     tests_passed=True,
                     review_approved=True,
                     user_accepted=True,
-                    refs=(EvidenceRef(source="pytest", locator="tests/test_kv_parser.py"),),
+                    refs=(EvidenceRef(source="unittest", locator="tests/test_kv_parser.py"),),
                 ),
                 trigger=PlaybookTrigger(
                     path_globs=("src/*parser*.py",),
@@ -186,7 +186,7 @@ def run_flagship_demo() -> dict[str, Any]:
 
             m1 = agent.run_mission(
                 "Fix failing parser test in src/kv_parser.py",
-                test_command=f"{pytest_cmd} tests/test_kv_parser.py",
+                test_command=f"{test_runner} tests/test_kv_parser.py",
                 apply_on_approve=True,
                 playbook_proposal=pb_proposal,
             )
@@ -197,7 +197,7 @@ def run_flagship_demo() -> dict[str, Any]:
             task_phase["num"] = 2
             m2 = agent.run_mission(
                 "Fix failing parser test in src/env_parser.py",
-                test_command=f"{pytest_cmd} tests/test_env_parser.py",
+                test_command=f"{test_runner} tests/test_env_parser.py",
                 apply_on_approve=True,
             )
             pb_after_m2 = agent.memory.get(pb_id, include_inactive=True)
@@ -275,9 +275,11 @@ def _init_sample_repo(repo: Path) -> None:
         encoding="utf-8",
     )
     (repo / "tests" / "test_kv_parser.py").write_text(
+        "import unittest\n"
         "from src.kv_parser import parse_kv\n\n"
-        "def test_parse_kv_crlf() -> None:\n"
-        "    assert parse_kv('host=localhost\\r\\nport=8420\\r\\n') == {'host': 'localhost', 'port': '8420'}\n",
+        "class TestKvParser(unittest.TestCase):\n"
+        "    def test_parse_kv_crlf(self) -> None:\n"
+        "        self.assertEqual(parse_kv('host=localhost\\r\\nport=8420\\r\\n'), {'host': 'localhost', 'port': '8420'})\n",
         encoding="utf-8",
     )
     (repo / "src" / "env_parser.py").write_text(
@@ -293,9 +295,11 @@ def _init_sample_repo(repo: Path) -> None:
         encoding="utf-8",
     )
     (repo / "tests" / "test_env_parser.py").write_text(
+        "import unittest\n"
         "from src.env_parser import parse_env\n\n"
-        "def test_parse_env_crlf() -> None:\n"
-        "    assert parse_env('MODE=prod\\r\\nDEBUG=false\\r\\n') == {'MODE': 'prod', 'DEBUG': 'false'}\n",
+        "class TestEnvParser(unittest.TestCase):\n"
+        "    def test_parse_env_crlf(self) -> None:\n"
+        "        self.assertEqual(parse_env('MODE=prod\\r\\nDEBUG=false\\r\\n'), {'MODE': 'prod', 'DEBUG': 'false'})\n",
         encoding="utf-8",
     )
     subprocess.run(["git", "init"], cwd=repo, check=True, capture_output=True)

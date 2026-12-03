@@ -1,10 +1,13 @@
-"""Clean provider-agnostic LLM interfaces for Kestrel v2."""
+"""Clean provider-agnostic LLM interfaces with streaming support for Kestrel v2."""
 
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
+
+TokenCallback = Callable[[str], None]
 
 
 @dataclass(frozen=True)
@@ -45,7 +48,7 @@ class ProviderError(RuntimeError):
 
 
 class LLMProvider(ABC):
-    """Minimal synchronous LLM provider interface."""
+    """Minimal LLM provider interface supporting both sync generate() and streaming."""
 
     @abstractmethod
     def generate(
@@ -57,3 +60,23 @@ class LLMProvider(ABC):
         max_tokens: int = 4096,
     ) -> LLMResponse:
         raise NotImplementedError
+
+    def generate_stream(
+        self,
+        messages: list[ChatMessage],
+        *,
+        on_token: TokenCallback | None = None,
+        tools: list[dict[str, Any]] | None = None,
+        temperature: float = 0.2,
+        max_tokens: int = 4096,
+    ) -> LLMResponse:
+        """Stream tokens to on_token when supported; default falls back cleanly to generate()."""
+        resp = self.generate(messages, tools=tools, temperature=temperature, max_tokens=max_tokens)
+        if on_token is not None and resp.content and not resp.tool_calls:
+            for chunk in _chunk_text(resp.content, 24):
+                on_token(chunk)
+        return resp
+
+
+def _chunk_text(text: str, size: int) -> list[str]:
+    return [text[i : i + size] for i in range(0, len(text), size)]

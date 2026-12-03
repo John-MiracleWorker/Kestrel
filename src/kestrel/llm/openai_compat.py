@@ -81,6 +81,119 @@ class OpenAICompatProvider(LLMProvider):
                     time.sleep(0.5 * (attempt + 1))
         raise ProviderError(f"OpenAI-compatible call failed ({self.base_url}): {last_err}") from last_err
 
+    def generate_stream(
+        self,
+        messages: list[ChatMessage],
+        *,
+        on_token: Any | None = None,
+        tools: list[dict[str, Any]] | None = None,
+        temperature: float = 0.2,
+        max_tokens: int = 4096,
+    ) -> LLMResponse:
+        if on_token is None:
+            return self.generate(messages, tools=tools, temperature=temperature, max_tokens=max_tokens)
+        headers: dict[str, str] = {"Content-Type": "application/json"}
+        api_key = self.spec.api_key()
+        if api_key:
+            headers["Authorization"] = f"Bearer {api_key}"
+        elif not self.spec.local and self.spec.provider == "openai":
+            raise ProviderError(
+                f"Missing API key environment variable {self.spec.api_key_env or 'OPENAI_API_KEY'}"
+            )
+
+        payload: dict[str, Any] = {
+            "model": self.spec.model,
+            "messages": [_encode_message(m) for m in messages],
+            "temperature": temperature,
+            "max_tokens": max_tokens,
+            "stream": True,
+        }
+        wire_to_real: dict[str, str] = {}
+        if tools and self.spec.supports_tools:
+            payload["tools"] = [
+                {
+                    "type": "function",
+                    "function": {
+                        "name": _wire_tool_name(t["name"]),
+                        "description": t.get("description", ""),
+                        "parameters": t.get("parameters", {"type": "object", "properties": {}}),
+                    },
+                }
+                for t in tools
+            ]
+            for t in tools:
+                wire_to_real[_wire_tool_name(t["name"])] = t["name"]
+
+        t0 = time.perf_counter()
+        chunks: list[str] = []
+        tc_acc: dict[int, dict[str, str]] = {}
+        model_seen = self.spec.model
+        usage_in = 0
+        usage_out = 0
+        try:
+            with httpx.stream(
+                "POST",
+                f"{self.base_url}/chat/completions",
+                headers=headers,
+                json=payload,
+                timeout=self.timeout,
+            ) as resp:
+                resp.raise_for_status()
+                for line in resp.iter_lines():
+                    if not line.startswith("data:"):
+                        continue
+                    data = line[5:].strip()
+                    if not data or data == "[DONE]":
+                        break
+                    evt = json.loads(data)
+                    if evt.get("model"):
+                        model_seen = str(evt["model"])
+                    raw_usage = evt.get("usage")
+                    if isinstance(raw_usage, dict):
+                        usage_in = int(raw_usage.get("prompt_tokens", usage_in) or usage_in)
+                        usage_out = int(raw_usage.get("completion_tokens", usage_out) or usage_out)
+                    choices = evt.get("choices") or []
+                    if not choices:
+                        continue
+                    delta = choices[0].get("delta") or {}
+                    text_piece = delta.get("content")
+                    if text_piece:
+                        chunks.append(str(text_piece))
+                        on_token(str(text_piece))
+                    for raw_tc in delta.get("tool_calls") or []:
+                        idx = int(raw_tc.get("index", 0))
+                        entry = tc_acc.setdefault(idx, {"id": f"call_{idx}", "name": "", "arguments": ""})
+                        if raw_tc.get("id"):
+                            entry["id"] = str(raw_tc["id"])
+                        fn = raw_tc.get("function") or {}
+                        if fn.get("name"):
+                            entry["name"] += str(fn["name"])
+                        if fn.get("arguments"):
+                            entry["arguments"] += str(fn["arguments"])
+        except Exception as exc:
+            raise ProviderError(f"OpenAI-compatible stream failed ({self.base_url}): {exc}") from exc
+
+        tool_calls: list[ToolCall] = []
+        for idx in sorted(tc_acc):
+            entry = tc_acc[idx]
+            real_name = wire_to_real.get(entry["name"], entry["name"].replace("__", "."))
+            raw_args = entry["arguments"].strip() or "{}"
+            args = json.loads(raw_args)
+            tool_calls.append(ToolCall(id=entry["id"], name=real_name, arguments=args))
+
+        content = "".join(chunks)
+        return LLMResponse(
+            content=content,
+            tool_calls=tuple(tool_calls),
+            model=model_seen,
+            provider=self.spec.provider,
+            usage=Usage(
+                input_tokens=usage_in,
+                output_tokens=usage_out or max(1, len(content) // 4),
+            ),
+            latency_ms=round((time.perf_counter() - t0) * 1000.0, 2),
+        )
+
 
 def discover_models(
     base_url: str,

@@ -11,6 +11,7 @@ from typing import Any, Literal
 FlockMode = Literal["off", "shadow", "adaptive"]
 ApprovalMode = Literal["ask", "auto_read_only", "trust_all"]
 EmbedderKind = Literal["none", "hash", "fastembed", "openai_compat"]
+ProviderKind = Literal["mock", "openai", "openai_compat", "anthropic", "gemini"]
 
 
 @dataclass(frozen=True)
@@ -18,7 +19,7 @@ class ModelSpec:
     """A configured local or cloud model target for chat and Adaptive Flock."""
 
     id: str
-    provider: Literal["mock", "openai", "openai_compat", "anthropic", "gemini"]
+    provider: ProviderKind
     model: str
     base_url: str | None = None
     api_key_env: str | None = None
@@ -85,6 +86,18 @@ class SafetyConfig:
 
 
 @dataclass(frozen=True)
+class MCPServerSpec:
+    """Managed stdio MCP server configuration."""
+
+    name: str
+    command: str
+    args: tuple[str, ...] = ()
+    env: dict[str, str] = field(default_factory=dict)
+    enabled: bool = True
+    read_only: bool = False
+
+
+@dataclass(frozen=True)
 class KestrelConfig:
     home_dir: Path
     workspace: Path
@@ -94,6 +107,7 @@ class KestrelConfig:
     safety: SafetyConfig = field(default_factory=SafetyConfig)
     default_model_id: str = "mock"
     models: tuple[ModelSpec, ...] = ()
+    mcp_servers: tuple[MCPServerSpec, ...] = ()
     max_tool_rounds: int = 12
 
     def get_model(self, model_id: str | None = None) -> ModelSpec:
@@ -185,6 +199,21 @@ def load_config(
     if not state_db.is_absolute():
         state_db = (home / state_db).resolve()
 
+    mcp_servers: list[MCPServerSpec] = []
+    for srv in raw.get("mcp_servers", []):
+        if not isinstance(srv, dict) or "name" not in srv or "command" not in srv:
+            continue
+        mcp_servers.append(
+            MCPServerSpec(
+                name=str(srv["name"]),
+                command=str(srv["command"]),
+                args=tuple(str(a) for a in srv.get("args", ())),
+                env={str(k): str(v) for k, v in (srv.get("env") or {}).items()},
+                enabled=bool(srv.get("enabled", True)),
+                read_only=bool(srv.get("read_only", False)),
+            )
+        )
+
     return KestrelConfig(
         home_dir=home,
         workspace=ws,
@@ -216,8 +245,76 @@ def load_config(
         ),
         default_model_id=default_model_id,
         models=tuple(models),
+        mcp_servers=tuple(mcp_servers),
         max_tool_rounds=int(raw.get("max_tool_rounds", 12)),
     )
+
+
+def render_config_toml(cfg: KestrelConfig) -> str:
+    """Serialize KestrelConfig cleanly to TOML (never writes raw API secrets)."""
+    lines = [
+        "# Kestrel v2 configuration (API keys are referenced by env var name only)",
+        f'default_model = "{cfg.default_model_id}"',
+        f"max_tool_rounds = {cfg.max_tool_rounds}",
+        "",
+        "[memory]",
+        f'embedder = "{cfg.memory.embedder}"',
+        f'embedding_model = "{cfg.memory.embedding_model}"',
+        f"auto_consolidate = {'true' if cfg.memory.auto_consolidate else 'false'}",
+        f"context_token_budget = {cfg.memory.context_token_budget}",
+        "",
+        "[flock]",
+        f'mode = "{cfg.flock.mode}"',
+        f"require_independent_reviewer = {'true' if cfg.flock.require_independent_reviewer else 'false'}",
+        f"local_only = {'true' if cfg.flock.local_only else 'false'}",
+        f"max_task_cost_usd = {cfg.flock.max_task_cost_usd}",
+        "",
+        "[safety]",
+        f'approval_mode = "{cfg.safety.approval_mode}"',
+        f"use_git_worktree = {'true' if cfg.safety.use_git_worktree else 'false'}",
+        f"allow_shell = {'true' if cfg.safety.allow_shell else 'false'}",
+        f"use_container_sandbox = {'true' if cfg.safety.use_container_sandbox else 'false'}",
+    ]
+    for m in cfg.models:
+        lines.extend(
+            [
+                "",
+                "[[models]]",
+                f'id = "{m.id}"',
+                f'provider = "{m.provider}"',
+                f'model = "{m.model}"',
+                *( [f'base_url = "{m.base_url}"'] if m.base_url else [] ),
+                *( [f'api_key_env = "{m.api_key_env}"'] if m.api_key_env else [] ),
+                f"local = {'true' if m.local else 'false'}",
+                f"supports_tools = {'true' if m.supports_tools else 'false'}",
+                f"context_window = {m.context_window}",
+                f"cost_per_1k_input = {m.cost_per_1k_input}",
+                f"cost_per_1k_output = {m.cost_per_1k_output}",
+                f"quality_prior = {m.quality_prior}",
+                f'roles = [{", ".join(f"{chr(34)}{r}{chr(34)}" for r in m.roles)}]',
+                *( [f'family = "{m.family}"'] if m.family else [] ),
+            ]
+        )
+    for srv in cfg.mcp_servers:
+        lines.extend(
+            [
+                "",
+                "[[mcp_servers]]",
+                f'name = "{srv.name}"',
+                f'command = "{srv.command}"',
+                f'args = [{", ".join(f"{chr(34)}{a}{chr(34)}" for a in srv.args)}]',
+                f"enabled = {'true' if srv.enabled else 'false'}",
+                f"read_only = {'true' if srv.read_only else 'false'}",
+            ]
+        )
+    return "\n".join(lines) + "\n"
+
+
+def save_config_toml(cfg: KestrelConfig, path: Path | None = None) -> Path:
+    target = path or (cfg.home_dir / "config.toml")
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(render_config_toml(cfg), encoding="utf-8")
+    return target
 
 
 def _autodetect_env_models() -> list[ModelSpec]:

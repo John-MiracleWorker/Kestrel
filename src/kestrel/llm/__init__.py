@@ -1,7 +1,15 @@
 """LLM provider adapters for Kestrel v2."""
 
 from .anthropic import AnthropicProvider
-from .base import ChatMessage, LLMProvider, LLMResponse, ProviderError, ToolCall, Usage
+from .base import (
+    ChatMessage,
+    LLMProvider,
+    LLMResponse,
+    ProviderError,
+    TokenCallback,
+    ToolCall,
+    Usage,
+)
 from .factory import build_provider
 from .gemini import GeminiProvider
 from .mock import MockLLMProvider, make_tool_call_response
@@ -16,6 +24,7 @@ __all__ = [
     "MockLLMProvider",
     "OpenAICompatProvider",
     "ProviderError",
+    "TokenCallback",
     "ToolCall",
     "Usage",
     "build_provider",

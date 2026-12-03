@@ -1,14 +1,19 @@
-"""Thin FastAPI server exposing Kestrel v2 chat, missions, 6-tier memory, Playbooks, and Flock."""
+"""Thin FastAPI server exposing Kestrel v2 streaming chat, missions, approvals, 6-tier memory, MCP, and Flock."""
 
 from __future__ import annotations
 
+import json
+import queue
+import threading
+from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
 from fastapi import FastAPI, HTTPException
-from fastapi.responses import HTMLResponse
+from fastapi.responses import HTMLResponse, StreamingResponse
 from pydantic import BaseModel
 
+from .. import __version__
 from ..config import KestrelConfig, load_config
 from ..memory import MemoryLayer, RetrievalQuery
 from ..runtime import KestrelAgent, run_flagship_demo
@@ -38,15 +43,46 @@ class RollbackBody(BaseModel):
     reason: str = "ui_rollback"
 
 
+class PolicyBody(BaseModel):
+    title: str
+    rule: str
+    approved_by_user: bool = False
+
+
+class ImportMdBody(BaseModel):
+    directory: str
+
+
 class FlockPreviewBody(BaseModel):
     objective: str
     local_only: bool | None = None
 
 
+def _sse(event: str, data: dict[str, Any]) -> str:
+    return f"event: {event}\ndata: {json.dumps(data, ensure_ascii=False)}\n\n"
+
+
+def _serialize_chat(out: Any) -> dict[str, Any]:
+    return {
+        "run_id": out.run_id,
+        "session_id": out.session_id,
+        "answer": out.answer,
+        "stop_reason": out.stop_reason,
+        "model_id": out.model_id,
+        "pending_approval_id": out.pending_approval_id,
+        "cost_usd": out.cost_usd,
+        "matched_playbooks": [
+            {"id": mp.record.id, "title": mp.record.title, "reasons": list(mp.reasons)}
+            for mp in (out.context.matched_playbooks if out.context else ())
+        ],
+        "memory_hits": len(out.context.hits) if out.context else 0,
+    }
+
+
 def create_app(config: KestrelConfig | None = None, *, agent: KestrelAgent | None = None) -> FastAPI:
     cfg = config or load_config()
     runtime = agent or KestrelAgent(cfg)
-    app = FastAPI(title="Kestrel v2 Workbench", version="2.0.0a1")
+    app = FastAPI(title="Kestrel v2 Workbench", version=__version__)
 
     @app.get("/", response_class=HTMLResponse)
     def index() -> HTMLResponse:
@@ -56,11 +92,14 @@ def create_app(config: KestrelConfig | None = None, *, agent: KestrelAgent | Non
 
     @app.get("/api/status")
     def status() -> dict[str, Any]:
+        mcp_tools = [n for n in runtime.tools.names() if n.startswith("mcp.")]
         return {
-            "version": "2.0.0a1",
+            "version": __version__,
             "workspace": str(runtime.config.workspace),
             "project_id": runtime.project_id,
             "flock_mode": runtime.config.flock.mode,
+            "pending_approvals": len(runtime.state.list_approvals(status="pending")),
+            "mcp_tool_count": len(mcp_tools),
             "models": [
                 {
                     "id": m.id,
@@ -78,20 +117,38 @@ def create_app(config: KestrelConfig | None = None, *, agent: KestrelAgent | Non
     @app.post("/api/chat")
     def chat(body: ChatBody) -> dict[str, Any]:
         out = runtime.chat(body.message, session_id=body.session_id, model_id=body.model_id)
-        return {
-            "run_id": out.run_id,
-            "session_id": out.session_id,
-            "answer": out.answer,
-            "stop_reason": out.stop_reason,
-            "model_id": out.model_id,
-            "pending_approval_id": out.pending_approval_id,
-            "cost_usd": out.cost_usd,
-            "matched_playbooks": [
-                {"id": mp.record.id, "title": mp.record.title, "reasons": list(mp.reasons)}
-                for mp in (out.context.matched_playbooks if out.context else ())
-            ],
-            "memory_hits": len(out.context.hits) if out.context else 0,
-        }
+        return _serialize_chat(out)
+
+    @app.post("/api/chat/stream")
+    def chat_stream(body: ChatBody) -> StreamingResponse:
+        events: queue.Queue[tuple[str, dict[str, Any]] | None] = queue.Queue()
+
+        def worker() -> None:
+            try:
+                out = runtime.chat(
+                    body.message,
+                    session_id=body.session_id,
+                    model_id=body.model_id,
+                    on_token=lambda tok: events.put(("token", {"token": tok})),
+                    on_event=lambda kind, payload: events.put(("runtime", {"kind": kind, "payload": payload})),
+                )
+                events.put(("done", _serialize_chat(out)))
+            except Exception as exc:
+                events.put(("error", {"error": f"{type(exc).__name__}: {exc}"}))
+            finally:
+                events.put(None)
+
+        threading.Thread(target=worker, daemon=True).start()
+
+        def gen() -> Iterator[str]:
+            while True:
+                item = events.get()
+                if item is None:
+                    break
+                ev, data = item
+                yield _sse(ev, data)
+
+        return StreamingResponse(gen(), media_type="text/event-stream")
 
     @app.post("/api/missions")
     def mission(body: MissionBody) -> dict[str, Any]:
@@ -116,7 +173,12 @@ def create_app(config: KestrelConfig | None = None, *, agent: KestrelAgent | Non
             "tool_calls_count": out.tool_calls_count,
             "cost_usd": out.cost_usd,
             "promoted": [
-                {"accepted": p.accepted, "layer": p.target_layer.value if p.target_layer else None, "record_id": p.record_id, "reason": p.reason}
+                {
+                    "accepted": p.accepted,
+                    "layer": p.target_layer.value if p.target_layer else None,
+                    "record_id": p.record_id,
+                    "reason": p.reason,
+                }
                 for p in out.promoted
             ],
         }
@@ -135,10 +197,20 @@ def create_app(config: KestrelConfig | None = None, *, agent: KestrelAgent | Non
 
     @app.post("/api/approvals/{approval_id}")
     def decide_approval(approval_id: str, body: ApprovalDecisionBody) -> dict[str, Any]:
-        updated = runtime.state.decide_approval(approval_id, approved=body.approved, reason=body.reason)
-        if updated is None:
+        res = runtime.execute_approval(approval_id, approved=body.approved, reason=body.reason)
+        if res is None:
             raise HTTPException(status_code=404, detail="Approval not found")
-        return updated.__dict__
+        updated = runtime.state.get_approval(approval_id)
+        payload = updated.__dict__ if updated is not None else {"approval_id": approval_id}
+        return {
+            **payload,
+            "tool_result": {
+                "tool_name": res.tool_name,
+                "ok": res.ok,
+                "output": res.output,
+                "error": res.error,
+            },
+        }
 
     @app.get("/api/memory")
     def list_memory(layer: str | None = None, include_inactive: bool = False, limit: int = 80) -> list[dict[str, Any]]:
@@ -166,6 +238,34 @@ def create_app(config: KestrelConfig | None = None, *, agent: KestrelAgent | Non
             for h in hits
         ]
 
+    @app.get("/api/memory/activations")
+    def memory_activations(record_id: str | None = None, limit: int = 50) -> list[dict[str, Any]]:
+        return runtime.memory.list_activations(record_id, limit=limit)
+
+    @app.post("/api/memory/policy")
+    def create_policy(body: PolicyBody) -> dict[str, Any]:
+        dec = runtime.learning.add_policy_rule(
+            title=body.title,
+            rule=body.rule,
+            approved_by_user=body.approved_by_user,
+        )
+        if not dec.accepted:
+            raise HTTPException(status_code=403, detail=dec.reason)
+        return {
+            "accepted": dec.accepted,
+            "record_id": dec.record_id,
+            "layer": dec.target_layer.value if dec.target_layer else None,
+            "reason": dec.reason,
+        }
+
+    @app.post("/api/memory/import-md")
+    def import_markdown(body: ImportMdBody) -> dict[str, Any]:
+        try:
+            ids = runtime.learning.import_markdown_dir(Path(body.directory), project_id=runtime.project_id)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        return {"imported_count": len(ids), "record_ids": ids}
+
     @app.post("/api/memory/playbooks/{record_id}/rollback")
     def rollback_playbook(record_id: str, body: RollbackBody) -> dict[str, Any]:
         ok = runtime.learning.rollback_playbook(record_id, reason=body.reason)
@@ -180,6 +280,30 @@ def create_app(config: KestrelConfig | None = None, *, agent: KestrelAgent | Non
         except ValueError as exc:
             raise HTTPException(status_code=404, detail=str(exc)) from exc
         return {"record_id": record_id, "skill_md": md}
+
+    @app.get("/api/mcp")
+    def list_mcp() -> dict[str, Any]:
+        tools = []
+        for name in runtime.tools.names():
+            if name.startswith("mcp."):
+                t = runtime.tools.get(name)
+                if t is not None:
+                    tools.append(
+                        {"name": t.spec.name, "description": t.spec.description, "risk": t.spec.risk.value}
+                    )
+        return {
+            "servers": [
+                {
+                    "name": s.name,
+                    "command": s.command,
+                    "args": list(s.args),
+                    "enabled": s.enabled,
+                    "read_only": s.read_only,
+                }
+                for s in runtime.config.mcp_servers
+            ],
+            "tools": tools,
+        }
 
     @app.post("/api/flock/preview")
     def flock_preview(body: FlockPreviewBody) -> dict[str, Any]:
